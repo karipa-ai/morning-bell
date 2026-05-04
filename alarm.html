@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>アラーム</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #1a1a2e;
+      color: #eee;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 16px;
+    }
+
+    h1 {
+      font-size: 1.2rem;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: #888;
+      margin-bottom: 32px;
+    }
+
+    .clock {
+      font-size: 5rem;
+      font-weight: 200;
+      letter-spacing: 0.05em;
+      font-variant-numeric: tabular-nums;
+      color: #fff;
+      margin-bottom: 40px;
+    }
+
+    .add-section {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 32px;
+    }
+
+    .add-section input[type="time"] {
+      padding: 10px 14px;
+      font-size: 1.1rem;
+      border: 1px solid #444;
+      border-radius: 8px;
+      background: #16213e;
+      color: #fff;
+      outline: none;
+      cursor: pointer;
+    }
+
+    .add-section input[type="time"]:focus { border-color: #7c6aff; }
+
+    .add-section input[type="time"]::-webkit-calendar-picker-indicator {
+      filter: invert(1);
+      cursor: pointer;
+    }
+
+    button {
+      padding: 10px 22px;
+      font-size: 1rem;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.1s;
+    }
+
+    button:active { transform: scale(0.97); }
+
+    .btn-add { background: #7c6aff; color: #fff; }
+    .btn-add:hover { opacity: 0.85; }
+
+    .alarm-list {
+      width: 100%;
+      max-width: 400px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .alarm-item {
+      background: #16213e;
+      border: 1px solid #2a2a4a;
+      border-radius: 12px;
+      padding: 16px 20px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      transition: opacity 0.2s;
+    }
+
+    .alarm-item.off { opacity: 0.45; }
+
+    .alarm-time {
+      font-size: 2rem;
+      font-weight: 300;
+      font-variant-numeric: tabular-nums;
+      color: #fff;
+      flex: 1;
+    }
+
+    .alarm-item.off .alarm-time { color: #666; }
+
+    .toggle {
+      position: relative;
+      width: 44px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+
+    .toggle input { opacity: 0; width: 0; height: 0; }
+
+    .slider {
+      position: absolute;
+      inset: 0;
+      background: #444;
+      border-radius: 24px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .slider::before {
+      content: '';
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      background: #fff;
+      border-radius: 50%;
+      top: 3px;
+      left: 3px;
+      transition: transform 0.2s;
+    }
+
+    .toggle input:checked + .slider { background: #7c6aff; }
+    .toggle input:checked + .slider::before { transform: translateX(20px); }
+
+    .btn-delete {
+      background: none;
+      border: 1px solid #444;
+      color: #888;
+      padding: 6px 10px;
+      font-size: 0.85rem;
+      border-radius: 6px;
+      flex-shrink: 0;
+    }
+
+    .btn-delete:hover { border-color: #e74c3c; color: #e74c3c; }
+
+    .empty {
+      color: #555;
+      font-size: 0.95rem;
+      margin-top: 16px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      top: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-80px);
+      background: #7c6aff;
+      color: #fff;
+      padding: 14px 28px;
+      border-radius: 12px;
+      font-size: 1.1rem;
+      font-weight: 500;
+      box-shadow: 0 4px 24px rgba(124,106,255,0.4);
+      transition: transform 0.35s cubic-bezier(0.34,1.56,0.64,1);
+      z-index: 100;
+      white-space: nowrap;
+    }
+
+    .toast.show { transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+
+<h1>アラーム</h1>
+
+<div class="clock" id="clock">00:00:00</div>
+
+<div class="add-section">
+  <input type="time" id="time-input">
+  <button class="btn-add" id="btn-add">追加</button>
+</div>
+
+<div class="alarm-list" id="alarm-list"></div>
+<p class="empty" id="empty-msg">アラームが登録されていません</p>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  const clockEl     = document.getElementById('clock');
+  const timeInput   = document.getElementById('time-input');
+  const btnAdd      = document.getElementById('btn-add');
+  const alarmListEl = document.getElementById('alarm-list');
+  const emptyMsg    = document.getElementById('empty-msg');
+  const toastEl     = document.getElementById('toast');
+
+  let alarms = JSON.parse(localStorage.getItem('alarms') || '[]');
+  let toastTimer = null;
+  const firedToday = new Set();
+
+  function save() {
+    localStorage.setItem('alarms', JSON.stringify(alarms));
+  }
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 4000);
+  }
+
+  function beep() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      [0, 0.18, 0.36].forEach(offset => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.type = 'sine';
+        osc.frequency.value = 880;
+        gain.gain.setValueAtTime(0.5, ctx.currentTime + offset);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.15);
+        osc.start(ctx.currentTime + offset);
+        osc.stop(ctx.currentTime + offset + 0.15);
+      });
+    } catch (e) {}
+  }
+
+  function render() {
+    alarmListEl.innerHTML = '';
+    emptyMsg.style.display = alarms.length ? 'none' : '';
+
+    alarms.forEach((alarm, i) => {
+      const item = document.createElement('div');
+      item.className = 'alarm-item' + (alarm.on ? '' : ' off');
+
+      item.innerHTML = `
+        <span class="alarm-time">${alarm.time}</span>
+        <label class="toggle">
+          <input type="checkbox" ${alarm.on ? 'checked' : ''}>
+          <span class="slider"></span>
+        </label>
+        <button class="btn-delete" data-i="${i}">削除</button>
+      `;
+
+      item.querySelector('input[type="checkbox"]').addEventListener('change', e => {
+        alarms[i].on = e.target.checked;
+        save();
+        render();
+      });
+
+      item.querySelector('.btn-delete').addEventListener('click', () => {
+        alarms.splice(i, 1);
+        save();
+        render();
+      });
+
+      alarmListEl.appendChild(item);
+    });
+  }
+
+  btnAdd.addEventListener('click', () => {
+    const val = timeInput.value;
+    if (!val) return;
+    if (alarms.some(a => a.time === val)) {
+      showToast('⚠️ 同じ時刻のアラームが既にあるで！');
+      return;
+    }
+    alarms.push({ time: val, on: true });
+    alarms.sort((a, b) => a.time.localeCompare(b.time));
+    save();
+    render();
+    timeInput.value = '';
+  });
+
+  timeInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') btnAdd.click();
+  });
+
+  function tickClock() {
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    clockEl.textContent = `${hh}:${mm}:${ss}`;
+
+    const hhmm = `${hh}:${mm}`;
+    if (ss === '00') {
+      alarms.forEach(alarm => {
+        if (alarm.on && alarm.time === hhmm && !firedToday.has(alarm.time + now.toDateString())) {
+          firedToday.add(alarm.time + now.toDateString());
+          beep();
+          showToast(`⏰ ${alarm.time} のアラームやで！`);
+        }
+      });
+    }
+  }
+
+  // Set input default to current time + 1 min
+  const now = new Date();
+  now.setMinutes(now.getMinutes() + 1);
+  timeInput.value = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+
+  render();
+  tickClock();
+  setInterval(tickClock, 1000);
+</script>
+</body>
+</html>
